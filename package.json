@@ -10,6 +10,10 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
+    "build": "pnpm --filter @aurora4x/web build",
+    "dev:server": "tsx watch packages/server/src/api/serve.ts",
+    "dev:web": "pnpm --filter @aurora4x/web dev",
+    "start": "tsx packages/server/src/api/serve.ts",
     "state": "node scripts/update_state.mjs",
     "sync": "tsx packages/server/src/sync/cli.ts",
     "narrate": "tsx packages/server/src/narrative/cli.ts"
