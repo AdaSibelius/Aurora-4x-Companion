@@ -4,11 +4,16 @@ import { DatabaseSync } from "node:sqlite";
 import {
   EmpireSnapshotSchema,
   EmpireTotalsSchema,
+  GroundedNarrativeFactsSchema,
   MilestoneEventSchema,
+  StoredDispatchSchema,
   WealthHistoryPointSchema,
+  type DispatchStatus,
   type EmpireSnapshot,
   type EmpireTotals,
+  type MilestoneCategory,
   type MilestoneEvent,
+  type StoredDispatch,
   type WealthHistoryPoint,
 } from "@aurora4x/shared";
 
@@ -108,6 +113,38 @@ export class ChronicleStore {
         PRIMARY KEY (game_id, race_id, increment_time),
         FOREIGN KEY (game_id, race_id) REFERENCES campaigns (game_id, race_id) ON DELETE CASCADE
       );
+
+      CREATE TABLE IF NOT EXISTS dispatches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        dispatch_key TEXT UNIQUE NOT NULL,
+        game_id INTEGER NOT NULL,
+        race_id INTEGER NOT NULL,
+        primary_event_key TEXT NOT NULL,
+        related_event_keys_json TEXT NOT NULL,
+        game_time REAL NOT NULL,
+        game_date_iso TEXT NOT NULL,
+        category TEXT NOT NULL,
+        signal_score INTEGER NOT NULL,
+        outlet_name TEXT NOT NULL,
+        headline TEXT NOT NULL,
+        subheadline TEXT NOT NULL,
+        dateline TEXT NOT NULL,
+        body_markdown TEXT NOT NULL,
+        tags_json TEXT NOT NULL,
+        facts_json TEXT NOT NULL,
+        provider_name TEXT NOT NULL,
+        model_name TEXT NOT NULL,
+        illustration_prompt TEXT NOT NULL,
+        illustration_path TEXT,
+        illustration_provider TEXT,
+        status TEXT NOT NULL,
+        error_message TEXT,
+        created_at_iso TEXT NOT NULL,
+        FOREIGN KEY (game_id, race_id) REFERENCES campaigns (game_id, race_id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_dispatches_campaign_time
+        ON dispatches (game_id, race_id, game_time DESC, signal_score DESC);
     `);
   }
 
@@ -402,6 +439,180 @@ export class ChronicleStore {
       lastGameTime: Number(row.last_game_time),
       lastSyncedAtIso: String(row.last_synced_at_iso),
     }));
+  }
+
+  private mapDispatchRow(row: SqlRow): StoredDispatch {
+    return StoredDispatchSchema.parse({
+      id: Number(row.id),
+      dispatchKey: String(row.dispatch_key),
+      gameId: Number(row.game_id),
+      raceId: Number(row.race_id),
+      primaryEventKey: String(row.primary_event_key),
+      relatedEventKeys: JSON.parse(String(row.related_event_keys_json)) as string[],
+      gameTime: Number(row.game_time),
+      gameDateIso: String(row.game_date_iso),
+      category: String(row.category),
+      signalScore: Number(row.signal_score),
+      outletName: String(row.outlet_name),
+      headline: String(row.headline),
+      subheadline: String(row.subheadline),
+      dateline: String(row.dateline),
+      bodyMarkdown: String(row.body_markdown),
+      tags: JSON.parse(String(row.tags_json)) as string[],
+      facts: GroundedNarrativeFactsSchema.parse(JSON.parse(String(row.facts_json))),
+      providerName: String(row.provider_name),
+      modelName: String(row.model_name),
+      illustrationPrompt: String(row.illustration_prompt),
+      illustrationPath:
+        typeof row.illustration_path === "string" ? row.illustration_path : null,
+      illustrationProvider:
+        typeof row.illustration_provider === "string" ? row.illustration_provider : null,
+      status: String(row.status),
+      errorMessage: typeof row.error_message === "string" ? row.error_message : null,
+      createdAtIso: String(row.created_at_iso),
+    });
+  }
+
+  getDispatchByKey(dispatchKey: string): StoredDispatch | null {
+    const row = this.db
+      .prepare(
+        `
+        SELECT *
+        FROM dispatches
+        WHERE dispatch_key = ?
+      `,
+      )
+      .get(dispatchKey) as SqlRow | undefined;
+
+    return row ? this.mapDispatchRow(row) : null;
+  }
+
+  saveDispatch(dispatch: Omit<StoredDispatch, "id">): StoredDispatch {
+    this.db
+      .prepare(
+        `
+        INSERT INTO dispatches (
+          dispatch_key, game_id, race_id, primary_event_key, related_event_keys_json,
+          game_time, game_date_iso, category, signal_score, outlet_name,
+          headline, subheadline, dateline, body_markdown, tags_json, facts_json,
+          provider_name, model_name, illustration_prompt, illustration_path,
+          illustration_provider, status, error_message, created_at_iso
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (dispatch_key) DO UPDATE SET
+          related_event_keys_json = excluded.related_event_keys_json,
+          outlet_name = excluded.outlet_name,
+          headline = excluded.headline,
+          subheadline = excluded.subheadline,
+          dateline = excluded.dateline,
+          body_markdown = excluded.body_markdown,
+          tags_json = excluded.tags_json,
+          facts_json = excluded.facts_json,
+          provider_name = excluded.provider_name,
+          model_name = excluded.model_name,
+          illustration_prompt = excluded.illustration_prompt,
+          illustration_path = excluded.illustration_path,
+          illustration_provider = excluded.illustration_provider,
+          status = excluded.status,
+          error_message = excluded.error_message,
+          created_at_iso = excluded.created_at_iso
+      `,
+      )
+      .run(
+        dispatch.dispatchKey,
+        dispatch.gameId,
+        dispatch.raceId,
+        dispatch.primaryEventKey,
+        JSON.stringify(dispatch.relatedEventKeys),
+        dispatch.gameTime,
+        dispatch.gameDateIso,
+        dispatch.category,
+        dispatch.signalScore,
+        dispatch.outletName,
+        dispatch.headline,
+        dispatch.subheadline,
+        dispatch.dateline,
+        dispatch.bodyMarkdown,
+        JSON.stringify(dispatch.tags),
+        JSON.stringify(dispatch.facts),
+        dispatch.providerName,
+        dispatch.modelName,
+        dispatch.illustrationPrompt,
+        dispatch.illustrationPath,
+        dispatch.illustrationProvider,
+        dispatch.status,
+        dispatch.errorMessage,
+        dispatch.createdAtIso,
+      );
+
+    const saved = this.getDispatchByKey(dispatch.dispatchKey);
+    if (!saved) {
+      throw new Error(`Failed to retrieve saved dispatch: ${dispatch.dispatchKey}`);
+    }
+    return saved;
+  }
+
+  listDispatches(
+    gameId: number,
+    raceId: number,
+    options: { category?: MilestoneCategory; status?: DispatchStatus; limit?: number } = {},
+  ): StoredDispatch[] {
+    const clauses = ["game_id = ?", "race_id = ?"];
+    const params: Array<string | number> = [gameId, raceId];
+
+    if (options.category !== undefined) {
+      clauses.push("category = ?");
+      params.push(options.category);
+    }
+    if (options.status !== undefined) {
+      clauses.push("status = ?");
+      params.push(options.status);
+    }
+
+    const limit = options.limit ?? 200;
+    params.push(limit);
+
+    const rows = this.db
+      .prepare(
+        `
+        SELECT *
+        FROM dispatches
+        WHERE ${clauses.join(" AND ")}
+        ORDER BY game_time DESC, signal_score DESC, id DESC
+        LIMIT ?
+      `,
+      )
+      .all(...params) as SqlRow[];
+
+    return rows.map((row) => this.mapDispatchRow(row));
+  }
+
+  listDispatchedEventKeys(gameId: number, raceId: number): Set<string> {
+    const rows = this.db
+      .prepare(
+        `
+        SELECT primary_event_key, related_event_keys_json
+        FROM dispatches
+        WHERE game_id = ? AND race_id = ? AND status = 'completed'
+      `,
+      )
+      .all(gameId, raceId) as SqlRow[];
+
+    const keys = new Set<string>();
+    for (const row of rows) {
+      if (typeof row.primary_event_key === "string") {
+        keys.add(row.primary_event_key);
+      }
+      if (typeof row.related_event_keys_json === "string") {
+        const related = JSON.parse(row.related_event_keys_json) as unknown[];
+        for (const item of related) {
+          if (typeof item === "string") {
+            keys.add(item);
+          }
+        }
+      }
+    }
+    return keys;
   }
 
   close(): void {
