@@ -1,30 +1,132 @@
 import { MINERAL_NAMES, type CampaignOverview } from "@aurora4x/shared";
+import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
+import { DataTable } from "../../components/DataTable.js";
 
 export interface SystemsDossierProps {
   overview: CampaignOverview;
 }
 
+interface MineralMatrixRow {
+  systemBodyId: number;
+  bodyName: string;
+  systemName: string;
+  gravity: number;
+  mineralLabel: string;
+  amount: number;
+  accessibility: number;
+  score: number;
+  depositCount: number;
+}
+
 export function SystemsDossier({ overview }: SystemsDossierProps) {
   const { systems, colonies, surveyedMineralBodies } = overview.snapshot;
-  const [bodyQuery, setBodyQuery] = useState("");
   const [mineralFilter, setMineralFilter] = useState<string>("all");
 
-  const filteredMineralBodies = useMemo(() => {
-    const q = bodyQuery.trim().toLowerCase();
-    return surveyedMineralBodies.filter((body) => {
-      if (q && !`${body.name} ${body.systemName}`.toLowerCase().includes(q)) {
-        return false;
+  const matrixRows = useMemo<MineralMatrixRow[]>(() => {
+    const rows: MineralMatrixRow[] = [];
+
+    for (const body of surveyedMineralBodies) {
+      if (mineralFilter === "all") {
+        let totalAmount = 0;
+        let weightedScore = 0;
+        let maxAcc = 0;
+        for (const dep of body.minerals) {
+          totalAmount += dep.amount;
+          weightedScore += dep.amount * dep.accessibility;
+          if (dep.accessibility > maxAcc) {
+            maxAcc = dep.accessibility;
+          }
+        }
+        rows.push({
+          systemBodyId: body.systemBodyId,
+          bodyName: body.name,
+          systemName: body.systemName,
+          gravity: body.gravity,
+          mineralLabel: body.minerals.map((m) => m.name).join(", "),
+          amount: Math.round(totalAmount),
+          accessibility: Number(maxAcc.toFixed(2)),
+          score: Math.round(weightedScore),
+          depositCount: body.minerals.length,
+        });
+      } else {
+        const dep = body.minerals.find((m) => m.name === mineralFilter);
+        if (dep) {
+          rows.push({
+            systemBodyId: body.systemBodyId,
+            bodyName: body.name,
+            systemName: body.systemName,
+            gravity: body.gravity,
+            mineralLabel: dep.name,
+            amount: Math.round(dep.amount),
+            accessibility: Number(dep.accessibility.toFixed(2)),
+            score: Math.round(dep.amount * dep.accessibility),
+            depositCount: 1,
+          });
+        }
       }
-      if (
-        mineralFilter !== "all" &&
-        !body.minerals.some((m) => m.name === mineralFilter)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [surveyedMineralBodies, bodyQuery, mineralFilter]);
+    }
+
+    return rows;
+  }, [surveyedMineralBodies, mineralFilter]);
+
+  const matrixColumns = useMemo<ColumnDef<MineralMatrixRow, unknown>[]>(
+    () => [
+      {
+        accessorKey: "bodyName",
+        header: "Body",
+        cell: (info) => (
+          <span className="font-medium text-[#f3ebd8]">{String(info.getValue())}</span>
+        ),
+      },
+      {
+        accessorKey: "systemName",
+        header: "System",
+        cell: (info) => <span className="text-[#9fb3c8]">{String(info.getValue())}</span>,
+      },
+      {
+        accessorKey: "gravity",
+        header: "Gravity",
+        cell: (info) => (
+          <span className="font-mono">{Number(info.getValue()).toFixed(2)}g</span>
+        ),
+      },
+      {
+        accessorKey: "amount",
+        header: mineralFilter === "all" ? "Total Tonnage" : `${mineralFilter} (t)`,
+        cell: (info) => (
+          <span className="font-mono">
+            {Number(info.getValue()).toLocaleString("en-US")}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "accessibility",
+        header: mineralFilter === "all" ? "Peak Acc." : "Accessibility",
+        cell: (info) => (
+          <span className="font-mono">{Number(info.getValue()).toFixed(2)}</span>
+        ),
+      },
+      {
+        accessorKey: "score",
+        header: "Amt × Acc",
+        cell: (info) => (
+          <span className="font-mono font-medium text-[#c89d54]">
+            {Number(info.getValue()).toLocaleString("en-US")}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "mineralLabel",
+        header: "Verified Deposits",
+        enableSorting: false,
+        cell: (info) => (
+          <span className="text-[11px] text-[#b7c7d8]">{String(info.getValue())}</span>
+        ),
+      },
+    ],
+    [mineralFilter],
+  );
 
   return (
     <div className="space-y-6">
@@ -33,26 +135,33 @@ export function SystemsDossier({ overview }: SystemsDossierProps) {
           Charted Star Systems ({systems.length})
         </h3>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {systems.map((sys) => (
-            <div key={sys.systemId} className="panel-inset rounded-md p-3.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <h4 className="font-editorial text-base font-bold text-[#f3ebd8]">
-                  {sys.name}
-                </h4>
-                <span className="font-mono text-xs text-[#8ea2b8]">
-                  Discovered {sys.discoveredDate || "Start"}
-                </span>
-              </div>
-              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-[#b7c7d8]">
-                <div>Stars: {sys.starsCount}</div>
-                <div>Jump Points: {sys.knownJumpPointsCount}</div>
-                <div>
-                  Geo Survey: {sys.surveyedBodiesCount} / {sys.totalKnownBodiesCount}
+          {systems.map((sys) => {
+            const gravLabel = sys.gravSurveyDone
+              ? "Complete"
+              : sys.gravSurveyedLocationsCount > 0
+                ? `${sys.gravSurveyedLocationsCount} locations`
+                : "Not Started";
+            return (
+              <div key={sys.systemId} className="panel-inset rounded-md p-3.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h4 className="font-editorial text-base font-bold text-[#f3ebd8]">
+                    {sys.name}
+                  </h4>
+                  <span className="font-mono text-xs text-[#8ea2b8]">
+                    Discovered {sys.discoveredDate || "Start"}
+                  </span>
                 </div>
-                <div>Grav Complete: {sys.gravSurveyDone ? "Yes" : "In Progress"}</div>
-              </dl>
-            </div>
-          ))}
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-[#b7c7d8]">
+                  <div>Stars: {sys.starsCount}</div>
+                  <div>Charted Jump Points: {sys.knownJumpPointsCount}</div>
+                  <div>
+                    Geo Survey: {sys.surveyedBodiesCount} / {sys.totalKnownBodiesCount}
+                  </div>
+                  <div>Grav Survey: {gravLabel}</div>
+                </dl>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -123,72 +232,33 @@ export function SystemsDossier({ overview }: SystemsDossierProps) {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#c89d54]">
-              Surveyed Mineral Deposits ({filteredMineralBodies.length} of{" "}
-              {surveyedMineralBodies.length} bodies)
+              Surveyed Mineral Deposits Matrix ({matrixRows.length} bodies)
             </h3>
             <p className="mt-0.5 text-xs text-[#8ea2b8]">
-              Strictly filtered to completed geological surveys (FCT_SystemBodySurveys)
+              Strictly filtered to completed geological surveys — click column headers to sort by Amt × Acc
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              type="search"
-              placeholder="Filter body or system..."
-              value={bodyQuery}
-              onChange={(e) => setBodyQuery(e.target.value)}
-              className="rounded border border-[#2b3e54] bg-[#0d141e] px-2.5 py-1 text-xs text-[#f3ebd8] placeholder:text-[#6f859c]"
-            />
-            <select
-              value={mineralFilter}
-              onChange={(e) => setMineralFilter(e.target.value)}
-              className="rounded border border-[#2b3e54] bg-[#0d141e] px-2.5 py-1 text-xs text-[#f3ebd8]"
-            >
-              <option value="all">All Minerals</option>
-              {MINERAL_NAMES.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            value={mineralFilter}
+            onChange={(e) => setMineralFilter(e.target.value)}
+            className="rounded border border-[#2b3e54] bg-[#0d141e] px-2.5 py-1 text-xs text-[#f3ebd8]"
+          >
+            <option value="all">All Minerals (Aggregated)</option>
+            {MINERAL_NAMES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
         </div>
 
-        <div className="max-h-96 overflow-auto">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="sticky top-0 bg-[#111a26]">
-              <tr className="border-b border-[#233347] text-[11px] uppercase tracking-wider text-[#8ea2b8]">
-                <th className="py-2 pr-4">Body</th>
-                <th className="py-2 pr-4">System</th>
-                <th className="py-2 pr-4 text-right">Gravity</th>
-                <th className="py-2">Verified Deposits</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1a2737]">
-              {filteredMineralBodies.slice(0, 100).map((body) => (
-                <tr key={body.systemBodyId} className="text-[#e7dec8]">
-                  <td className="py-2 pr-4 font-medium">{body.name}</td>
-                  <td className="py-2 pr-4 text-[#9fb3c8]">{body.systemName}</td>
-                  <td className="py-2 pr-4 text-right font-mono">
-                    {body.gravity.toFixed(2)}g
-                  </td>
-                  <td className="py-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {body.minerals.map((dep) => (
-                        <span
-                          key={dep.materialId}
-                          className="rounded bg-[#182434] px-2 py-0.5 font-mono text-[11px] text-[#d5cbb4]"
-                        >
-                          {dep.name} {Math.round(dep.amount).toLocaleString("en-US")} (
-                          {dep.accessibility.toFixed(1)})
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          data={matrixRows}
+          columns={matrixColumns}
+          initialSorting={[{ id: "score", desc: true }]}
+          searchPlaceholder="Filter body, system, or mineral..."
+          emptyMessage="No geo-surveyed bodies match this mineral filter."
+        />
       </section>
     </div>
   );

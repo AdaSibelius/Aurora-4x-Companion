@@ -11,14 +11,25 @@ import {
   auroraTimeToIso,
   emptyMineralStockpile,
   type CampaignSummary,
+  type CivilianEconomy,
+  type ColonistFlowSnapshot,
   type ColonySnapshot,
   type EmpireSnapshot,
   type FleetSnapshot,
+  type IndustrialProjectSnapshot,
+  type InstallationContractSnapshot,
   type KnownAlienRace,
   type KnownSystem,
   type MineralDeposit,
+  type MineralEconomyRow,
+  type ProductionPipeline,
+  type QueuedResearch,
   type ResearchProjectSnapshot,
+  type ResearchSummary,
   type ShipSnapshot,
+  type ShippingLineSnapshot,
+  type ShipyardSnapshot,
+  type ShipyardTaskSnapshot,
   type SurveyedMineralBody,
   type WealthHistoryPoint,
 } from "@aurora4x/shared";
@@ -170,8 +181,16 @@ export function extractEmpireSnapshot(
           WHERE jps.GameID = rss.GameID
             AND jps.RaceID = rss.RaceID
             AND COALESCE(jps.Hide, 0) = 0
+            AND (COALESCE(jps.Charted, 0) = 1 OR COALESCE(jps.Explored, 0) = 1)
             AND jp.SystemID = rss.SystemID
         ) AS knownJumpPointsCount,
+        (
+          SELECT COUNT(*)
+          FROM FCT_RaceSurveyLocation rsl
+          WHERE rsl.GameID = rss.GameID
+            AND rsl.RaceID = rss.RaceID
+            AND rsl.SystemID = rss.SystemID
+        ) AS gravSurveyedLocationsCount,
         (
           SELECT COUNT(*)
           FROM FCT_SystemBodySurveys sbs
@@ -204,6 +223,7 @@ export function extractEmpireSnapshot(
     y: toNum(row.Ycor),
     starsCount: toInt(row.starsCount),
     knownJumpPointsCount: toInt(row.knownJumpPointsCount),
+    gravSurveyedLocationsCount: toInt(row.gravSurveyedLocationsCount),
     surveyedBodiesCount: toInt(row.surveyedBodiesCount),
     totalKnownBodiesCount: toInt(row.totalKnownBodiesCount),
   }));
@@ -496,36 +516,416 @@ export function extractEmpireSnapshot(
         rp.ProjectID,
         rp.TechID,
         COALESCE(ts.Name, 'Unknown Tech') AS TechName,
+        dt.FieldID AS TechFieldID,
+        COALESCE(rf.FieldName, 'General') AS TechFieldName,
         rp.PopulationID,
         COALESCE(p.PopName, 'Unknown') AS ColonyName,
         rp.Facilities,
         COALESCE(c.Name, 'Unassigned') AS ScientistName,
+        c.ResSpecID AS ScientistSpecFieldID,
+        rfSci.FieldName AS ScientistSpecFieldName,
+        (
+          SELECT cb.BonusValue
+          FROM FCT_CommanderBonuses cb
+          WHERE cb.GameID = rp.GameID
+            AND cb.CommanderID = c.CommanderID
+            AND cb.BonusID = 3
+          LIMIT 1
+        ) AS ScientistResearchBonus,
         rp.ResearchPointsRequired,
         rp.Pause
       FROM FCT_ResearchProject rp
       JOIN FCT_TechSystem ts
         ON ts.TechSystemID = rp.TechID AND ts.GameID IN (0, rp.GameID)
+      LEFT JOIN DIM_TechType dt
+        ON dt.TechTypeID = ts.TechTypeID
+      LEFT JOIN DIM_ResearchField rf
+        ON rf.ResearchFieldID = dt.FieldID
       LEFT JOIN FCT_Population p
         ON p.PopulationID = rp.PopulationID AND p.GameID = rp.GameID
       LEFT JOIN FCT_Commander c
-        ON c.CommanderID = rp.ResSpecID AND c.GameID = rp.GameID
+        ON c.GameID = rp.GameID
+        AND c.RaceID = rp.RaceID
+        AND c.CommandType = 7
+        AND c.CommandID = rp.ProjectID
+        AND COALESCE(c.Deceased, 0) = 0
+      LEFT JOIN DIM_ResearchField rfSci
+        ON rfSci.ResearchFieldID = c.ResSpecID
       WHERE rp.GameID = ? AND rp.RaceID = ?
       ORDER BY rp.ProjectID ASC
     `,
     )
     .all(target.gameId, target.raceId) as SqlRow[];
 
-  const researchProjects: ResearchProjectSnapshot[] = researchRows.map((row) => ({
-    projectId: toInt(row.ProjectID),
-    techId: toInt(row.TechID),
-    techName: toStr(row.TechName, `Tech ${toInt(row.TechID)}`),
+  const researchProjects: ResearchProjectSnapshot[] = researchRows.map((row) => {
+    const techFieldId = toInt(row.TechFieldID);
+    const sciSpecId = toInt(row.ScientistSpecFieldID);
+    const scientistSpecField =
+      typeof row.ScientistSpecFieldName === "string" ? row.ScientistSpecFieldName : null;
+    const bonusRaw = row.ScientistResearchBonus;
+    const scientistResearchBonus =
+      typeof bonusRaw === "number" && Number.isFinite(bonusRaw) ? bonusRaw : null;
+
+    return {
+      projectId: toInt(row.ProjectID),
+      techId: toInt(row.TechID),
+      techName: toStr(row.TechName, `Tech ${toInt(row.TechID)}`),
+      techFieldName: toStr(row.TechFieldName, "General"),
+      populationId: toInt(row.PopulationID),
+      colonyName: toStr(row.ColonyName, "Unknown"),
+      facilities: toNum(row.Facilities),
+      scientistName: toStr(row.ScientistName, "Unassigned"),
+      scientistSpecField,
+      specialtyMatch: techFieldId > 0 && sciSpecId > 0 && techFieldId === sciSpecId,
+      scientistResearchBonus,
+      pointsRequired: toNum(row.ResearchPointsRequired),
+      paused: toBool(row.Pause),
+    };
+  });
+
+  const totalLabsRow = db
+    .prepare(
+      `
+      SELECT COALESCE(SUM(pi.Amount), 0) AS totalLabs
+      FROM FCT_PopulationInstallations pi
+      JOIN FCT_Population p
+        ON p.PopulationID = pi.PopID AND p.GameID = pi.GameID
+      JOIN DIM_PlanetaryInstallation d
+        ON d.PlanetaryInstallationID = pi.PlanetaryInstallationID
+      WHERE p.GameID = ? AND p.RaceID = ? AND COALESCE(d.ResearchValue, 0) > 0
+    `,
+    )
+    .get(target.gameId, target.raceId) as SqlRow | undefined;
+  const totalLabs = toNum(totalLabsRow?.totalLabs);
+  const activeLabs = researchProjects
+    .filter((rp) => !rp.paused)
+    .reduce((sum, rp) => sum + rp.facilities, 0);
+  const idleLabs = Math.max(0, totalLabs - activeLabs);
+
+  const queuedResearchRows = db
+    .prepare(
+      `
+      SELECT
+        rq.PopulationID,
+        COALESCE(p.PopName, 'Unknown') AS ColonyName,
+        rq.TechSystemID,
+        COALESCE(ts.Name, 'Unknown Tech') AS TechName,
+        rq.ResearchOrder,
+        rq.CurrentProjectID
+      FROM FCT_ResearchQueue rq
+      JOIN FCT_Population p
+        ON p.PopulationID = rq.PopulationID AND p.GameID = rq.GameID
+      LEFT JOIN FCT_TechSystem ts
+        ON ts.TechSystemID = rq.TechSystemID AND ts.GameID IN (0, rq.GameID)
+      WHERE rq.GameID = ? AND p.RaceID = ?
+      ORDER BY rq.PopulationID ASC, rq.ResearchOrder ASC
+    `,
+    )
+    .all(target.gameId, target.raceId) as SqlRow[];
+
+  const queuedProjects: QueuedResearch[] = queuedResearchRows.map((row) => ({
     populationId: toInt(row.PopulationID),
     colonyName: toStr(row.ColonyName, "Unknown"),
-    facilities: toNum(row.Facilities),
-    scientistName: toStr(row.ScientistName, "Unassigned"),
-    pointsRequired: toNum(row.ResearchPointsRequired),
-    paused: toBool(row.Pause),
+    techId: toInt(row.TechSystemID),
+    techName: toStr(row.TechName, `Tech ${toInt(row.TechSystemID)}`),
+    researchOrder: toInt(row.ResearchOrder),
+    currentProjectId: toInt(row.CurrentProjectID),
   }));
+
+  const researchSummary: ResearchSummary = {
+    totalLabs,
+    activeLabs,
+    idleLabs,
+    queuedProjects,
+  };
+
+  // Production & Shipyard Pipeline
+  const industrialRows = db
+    .prepare(
+      `
+      SELECT
+        ip.ProjectID,
+        ip.PopulationID,
+        COALESCE(p.PopName, 'Unknown') AS ColonyName,
+        COALESCE(ip.Description, 'Industrial Project') AS Description,
+        ip.Amount,
+        ip.PartialCompletion,
+        ip.ProdPerUnit,
+        ip.Percentage,
+        ip.Pause,
+        ip.Queue
+      FROM FCT_IndustrialProjects ip
+      LEFT JOIN FCT_Population p
+        ON p.PopulationID = ip.PopulationID AND p.GameID = ip.GameID
+      WHERE ip.GameID = ? AND ip.RaceID = ?
+      ORDER BY ip.PopulationID ASC, ip.Queue ASC, ip.Percentage DESC, ip.ProjectID ASC
+    `,
+    )
+    .all(target.gameId, target.raceId) as SqlRow[];
+
+  const industrialProjects: IndustrialProjectSnapshot[] = industrialRows.map((row) => ({
+    projectId: toInt(row.ProjectID),
+    populationId: toInt(row.PopulationID),
+    colonyName: toStr(row.ColonyName, "Unknown"),
+    description: toStr(row.Description, "Industrial Project"),
+    amountRemaining: toNum(row.Amount),
+    partialCompletion: toNum(row.PartialCompletion),
+    prodPerUnit: toNum(row.ProdPerUnit),
+    percentage: toNum(row.Percentage),
+    paused: toBool(row.Pause),
+    queue: toInt(row.Queue),
+  }));
+
+  const shipyardRows = db
+    .prepare(
+      `
+      SELECT
+        sy.ShipyardID,
+        sy.PopulationID,
+        COALESCE(p.PopName, 'Unknown') AS ColonyName,
+        sy.ShipyardName,
+        sy.SYType,
+        sy.Slipways,
+        sy.Capacity,
+        scBuild.ClassName AS BuildClassName,
+        scRetool.ClassName AS RetoolClassName,
+        sy.TaskType,
+        sy.RequiredBP,
+        sy.CompletedBP,
+        sy.PauseActivity
+      FROM FCT_Shipyard sy
+      LEFT JOIN FCT_Population p
+        ON p.PopulationID = sy.PopulationID AND p.GameID = sy.GameID
+      LEFT JOIN FCT_ShipClass scBuild
+        ON scBuild.ShipClassID = sy.BuildClassID AND scBuild.GameID = sy.GameID
+      LEFT JOIN FCT_ShipClass scRetool
+        ON scRetool.ShipClassID = sy.RetoolClassID AND scRetool.GameID = sy.GameID
+      WHERE sy.GameID = ? AND sy.RaceID = ?
+      ORDER BY sy.ShipyardID ASC
+    `,
+    )
+    .all(target.gameId, target.raceId) as SqlRow[];
+
+  const shipyards: ShipyardSnapshot[] = shipyardRows.map((row) => ({
+    shipyardId: toInt(row.ShipyardID),
+    populationId: toInt(row.PopulationID),
+    colonyName: toStr(row.ColonyName, "Unknown"),
+    name: toStr(row.ShipyardName, `Shipyard ${toInt(row.ShipyardID)}`),
+    syType: toInt(row.SYType) === 1 ? "Naval" : "Commercial",
+    slipways: toNum(row.Slipways, 1),
+    capacity: toNum(row.Capacity),
+    buildClassName: typeof row.BuildClassName === "string" ? row.BuildClassName : null,
+    retoolClassName: typeof row.RetoolClassName === "string" ? row.RetoolClassName : null,
+    taskType: toInt(row.TaskType),
+    requiredBp: toNum(row.RequiredBP),
+    completedBp: toNum(row.CompletedBP),
+    paused: toBool(row.PauseActivity),
+  }));
+
+  const shipyardTaskRows = db
+    .prepare(
+      `
+      SELECT
+        st.TaskID,
+        st.ShipyardID,
+        COALESCE(sy.ShipyardName, 'Shipyard') AS ShipyardName,
+        COALESCE(st.UnitName, 'Hull Task') AS UnitName,
+        COALESCE(sc.ClassName, 'Unknown Class') AS ClassName,
+        st.TotalBP,
+        st.CompletedBP,
+        st.Paused
+      FROM FCT_ShipyardTask st
+      LEFT JOIN FCT_Shipyard sy
+        ON sy.ShipyardID = st.ShipyardID AND sy.GameID = st.GameID
+      LEFT JOIN FCT_ShipClass sc
+        ON sc.ShipClassID = st.ClassID AND sc.GameID = st.GameID
+      WHERE st.GameID = ? AND st.RaceID = ?
+      ORDER BY st.TaskID ASC
+    `,
+    )
+    .all(target.gameId, target.raceId) as SqlRow[];
+
+  const shipyardTasks: ShipyardTaskSnapshot[] = shipyardTaskRows.map((row) => ({
+    taskId: toInt(row.TaskID),
+    shipyardId: toInt(row.ShipyardID),
+    shipyardName: toStr(row.ShipyardName, "Shipyard"),
+    unitName: toStr(row.UnitName, "Hull Task"),
+    className: toStr(row.ClassName, "Unknown Class"),
+    totalBp: toNum(row.TotalBP),
+    completedBp: toNum(row.CompletedBP),
+    paused: toBool(row.Paused),
+  }));
+
+  const productionPipeline: ProductionPipeline = {
+    industrialProjects,
+    shipyards,
+    shipyardTasks,
+  };
+
+  // Civilian Economy (Shipping Lines, Civilian Hulls, Trips, Infrastructure Contracts, Colonist Flow)
+  const shippingLineRows = db
+    .prepare(
+      `
+      SELECT
+        sl.ShippingLineID,
+        sl.LineName,
+        sl.ShortName,
+        sl.WealthBalance,
+        sl.LastDividendPaid,
+        sl.MaxAssets
+      FROM FCT_ShippingLines sl
+      WHERE sl.GameID = ? AND sl.EmpireID = ?
+      ORDER BY sl.WealthBalance DESC, sl.ShippingLineID ASC
+    `,
+    )
+    .all(target.gameId, target.raceId) as SqlRow[];
+
+  const civShipRows = db
+    .prepare(
+      `
+      SELECT
+        sh.ShippingLineID,
+        sc.Size,
+        sc.CargoCapacity,
+        sc.ColonistCapacity
+      FROM FCT_Ship sh
+      JOIN FCT_ShipClass sc
+        ON sc.ShipClassID = sh.ShipClassID AND sc.GameID = sh.GameID
+      WHERE sh.GameID = ? AND sh.RaceID = ? AND COALESCE(sh.Destroyed, 0) = 0 AND COALESCE(sh.ShippingLineID, 0) > 0
+    `,
+    )
+    .all(target.gameId, target.raceId) as SqlRow[];
+
+  const civStatsByLine = new Map<
+    number,
+    { ships: number; tonnage: number; cargo: number; colonists: number }
+  >();
+  let totalCivilianShips = 0;
+  let totalCivilianTonnage = 0;
+  for (const row of civShipRows) {
+    const lineId = toInt(row.ShippingLineID);
+    const tonnage = Math.round(toNum(row.Size) * 50);
+    totalCivilianShips += 1;
+    totalCivilianTonnage += tonnage;
+    const stat = civStatsByLine.get(lineId) ?? {
+      ships: 0,
+      tonnage: 0,
+      cargo: 0,
+      colonists: 0,
+    };
+    stat.ships += 1;
+    stat.tonnage += tonnage;
+    stat.cargo += toNum(row.CargoCapacity);
+    stat.colonists += toNum(row.ColonistCapacity);
+    civStatsByLine.set(lineId, stat);
+  }
+
+  const shippingLines: ShippingLineSnapshot[] = shippingLineRows.map((row) => {
+    const lineId = toInt(row.ShippingLineID);
+    const stat = civStatsByLine.get(lineId) ?? {
+      ships: 0,
+      tonnage: 0,
+      cargo: 0,
+      colonists: 0,
+    };
+    return {
+      shippingLineId: lineId,
+      lineName: toStr(row.LineName, `Shipping Line ${lineId}`),
+      shortName: toStr(row.ShortName, toStr(row.LineName)),
+      wealthBalance: toNum(row.WealthBalance),
+      lastDividendPaid: toNum(row.LastDividendPaid),
+      maxAssets: toNum(row.MaxAssets),
+      activeShipsCount: stat.ships,
+      totalTonnage: stat.tonnage,
+      cargoCapacity: stat.cargo,
+      colonistCapacity: stat.colonists,
+    };
+  });
+
+  const rollingYearCutoff = Math.max(0, gameTime - 31_536_000);
+  const tripSummaryRow = db
+    .prepare(
+      `
+      SELECT
+        COUNT(*) AS trips,
+        SUM(CASE WHEN COALESCE(sw.Colonist, 0) = 1 THEN 1 ELSE 0 END) AS colonistTrips,
+        SUM(CASE WHEN COALESCE(sw.Contract, 0) = 1 THEN 1 ELSE 0 END) AS contractTrips,
+        SUM(CASE WHEN COALESCE(sw.Fuel, 0) = 1 THEN 1 ELSE 0 END) AS fuelTrips,
+        COALESCE(SUM(sw.Amount), 0) AS totalRevenue
+      FROM FCT_ShippingWealthData sw
+      JOIN FCT_ShippingLines sl
+        ON sl.ShippingLineID = sw.ShippingLineID AND sl.GameID = sw.GameID
+      WHERE sw.GameID = ? AND sl.EmpireID = ? AND sw.TradeTime >= ?
+    `,
+    )
+    .get(target.gameId, target.raceId, rollingYearCutoff) as SqlRow | undefined;
+
+  const contractRows = db
+    .prepare(
+      `
+      SELECT
+        d.PopulationID,
+        COALESCE(p.PopName, 'Unknown') AS ColonyName,
+        COALESCE(i.Name, 'Installation') AS InstallationName,
+        d.Amount,
+        d.Export,
+        d.NonEssential
+      FROM FCT_PopInstallationDemand d
+      JOIN FCT_Population p
+        ON p.PopulationID = d.PopulationID AND p.GameID = d.GameID
+      LEFT JOIN DIM_PlanetaryInstallation i
+        ON i.PlanetaryInstallationID = d.InstallationID
+      WHERE d.GameID = ? AND p.RaceID = ?
+      ORDER BY d.Export DESC, d.Amount DESC
+    `,
+    )
+    .all(target.gameId, target.raceId) as SqlRow[];
+
+  const installationContracts: InstallationContractSnapshot[] = contractRows.map((row) => ({
+    populationId: toInt(row.PopulationID),
+    colonyName: toStr(row.ColonyName, "Unknown"),
+    installationName: toStr(row.InstallationName, "Installation"),
+    amount: toNum(row.Amount),
+    isExport: toBool(row.Export),
+    nonEssential: toBool(row.NonEssential),
+  }));
+
+  const colonistFlowRows = db
+    .prepare(
+      `
+      SELECT
+        PopulationID,
+        PopName,
+        ColonistDestination,
+        AvailableColonists,
+        Population
+      FROM FCT_Population
+      WHERE GameID = ? AND RaceID = ?
+      ORDER BY Capital DESC, Population DESC
+    `,
+    )
+    .all(target.gameId, target.raceId) as SqlRow[];
+
+  const colonistFlows: ColonistFlowSnapshot[] = colonistFlowRows.map((row) => ({
+    populationId: toInt(row.PopulationID),
+    colonyName: toStr(row.PopName, `Colony ${toInt(row.PopulationID)}`),
+    colonistDestination: toInt(row.ColonistDestination),
+    availableColonistsMillions: toNum(row.AvailableColonists),
+    populationMillions: toNum(row.Population),
+  }));
+
+  const civilianEconomy: CivilianEconomy = {
+    shippingLines,
+    totalCivilianShips,
+    totalCivilianTonnage,
+    recentTripsCount: toInt(tripSummaryRow?.trips),
+    colonistTripsCount: toInt(tripSummaryRow?.colonistTrips),
+    contractTripsCount: toInt(tripSummaryRow?.contractTrips),
+    fuelTripsCount: toInt(tripSummaryRow?.fuelTrips),
+    recentRevenue: toNum(tripSummaryRow?.totalRevenue),
+    installationContracts,
+    colonistFlows,
+  };
 
   const techCountRow = db
     .prepare(
@@ -597,6 +997,79 @@ export function extractEmpireSnapshot(
     totalMinerals = addMineralStockpiles(totalMinerals, colony.minerals);
   }
 
+  // Mineral Economy & Runway (rolling 1-year window from FCT_RaceMineralData + surveyed reserves)
+  const mineralLedgerRows = db
+    .prepare(
+      `
+      SELECT
+        m.MineralID,
+        COALESCE(d.Description, 'Other') AS SourceName,
+        COALESCE(d.Income, 0) AS IsIncome,
+        SUM(ABS(m.Amount)) AS TotalAmount
+      FROM FCT_RaceMineralData m
+      LEFT JOIN DIM_MineralDataType d
+        ON d.MineralDataType = m.MineralDataType
+      WHERE m.GameID = ? AND m.RaceID = ? AND m.Time >= ?
+      GROUP BY m.MineralID, d.Description, d.Income
+    `,
+    )
+    .all(target.gameId, target.raceId, rollingYearCutoff) as SqlRow[];
+
+  const reservesByMaterialId = new Map<number, { total: number; bodies: number }>();
+  for (const body of surveyedMineralBodies) {
+    for (const dep of body.minerals) {
+      const existing = reservesByMaterialId.get(dep.materialId) ?? { total: 0, bodies: 0 };
+      existing.total += dep.amount;
+      existing.bodies += 1;
+      reservesByMaterialId.set(dep.materialId, existing);
+    }
+  }
+
+  const incomeByMat = new Map<number, Record<string, number>>();
+  const burnByMat = new Map<number, Record<string, number>>();
+  for (const row of mineralLedgerRows) {
+    const matId = toInt(row.MineralID);
+    const source = toStr(row.SourceName, "Other");
+    const isIncome = toBool(row.IsIncome);
+    const amount = toNum(row.TotalAmount);
+    if (source === "Starting Stockpile" || amount <= 0) {
+      continue;
+    }
+    const bucketMap = isIncome ? incomeByMat : burnByMat;
+    const record = bucketMap.get(matId) ?? {};
+    record[source] = (record[source] ?? 0) + amount;
+    bucketMap.set(matId, record);
+  }
+
+  const mineralEconomy: MineralEconomyRow[] = MINERAL_NAMES.map((name, idx) => {
+    const materialId = idx + 1;
+    const currentStockpile = totalMinerals[name];
+    const reserve = reservesByMaterialId.get(materialId) ?? { total: 0, bodies: 0 };
+    const incomeBySource = incomeByMat.get(materialId) ?? {};
+    const burnBySource = burnByMat.get(materialId) ?? {};
+    const annualIncome = Object.values(incomeBySource).reduce((a, b) => a + b, 0);
+    const annualBurn = Object.values(burnBySource).reduce((a, b) => a + b, 0);
+    const netAnnualFlow = annualIncome - annualBurn;
+    const runwayYears =
+      netAnnualFlow < -0.001
+        ? Number((currentStockpile / Math.abs(netAnnualFlow)).toFixed(1))
+        : null;
+
+    return {
+      materialId,
+      name,
+      currentStockpile,
+      surveyedReserves: reserve.total,
+      surveyedBodiesCount: reserve.bodies,
+      annualIncome,
+      annualBurn,
+      netAnnualFlow,
+      runwayYears,
+      incomeBySource,
+      burnBySource,
+    };
+  });
+
   let navalShipCount = 0;
   let commercialShipCount = 0;
   let totalFleetTonnage = 0;
@@ -646,6 +1119,10 @@ export function extractEmpireSnapshot(
     fleets,
     ships,
     researchProjects,
+    researchSummary,
+    mineralEconomy,
+    productionPipeline,
+    civilianEconomy,
     knownAlienRaces,
   });
 }

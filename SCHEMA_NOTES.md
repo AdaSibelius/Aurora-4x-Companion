@@ -26,7 +26,8 @@
 - **`FCT_System`** (`PK: SystemID`): `GameID`, `SystemNumber`, `Age`, `AbundanceModifier`, `Stars`, `SystemTypeID`, `DustDensity`, `SolSystem`.
 - **`FCT_Star`** (`PK: StarID`): `GameID`, `SystemID`, `StarTypeID` -> `DIM_StellarType.StellarTypeID`, `Name`, `ComponentNumber`, `Luminosity`, `OrbitalDistance`, `Xcor`, `Ycor`.
 - **`FCT_JumpPoint`** (`PK: WarpPointID`): `GameID`, `SystemID`, `Distance`, `Bearing`, `WPLink` (paired `WarpPointID` or `0`), `Xcor`, `Ycor`, `JumpGateStrength`, `JumpGateRaceID`.
-- **`FCT_RaceJumpPointSurvey`** (no declared PK; keys: `RaceID`, `WarpPointID`, `GameID`): `Explored`, `Charted`, `AlienUnits`, `Hide`, `MilitaryRestricted`.
+- **`FCT_RaceJumpPointSurvey`** (no declared PK; keys: `RaceID`, `WarpPointID`, `GameID`): `Explored`, `Charted`, `AlienUnits`, `Hide`, `MilitaryRestricted`. **Quirk:** Aurora pre-populates rows for undiscovered jump points with `Charted = 0, Explored = 0, Hide = 0`—discovered jump points MUST filter `COALESCE(Hide, 0) = 0 AND (COALESCE(Charted, 0) = 1 OR COALESCE(Explored, 0) = 1)`.
+- **`FCT_RaceSurveyLocation`** (keys: `GameID`, `RaceID`, `SystemID`, `LocationNumber`): presence of rows indicates completed gravitational survey locations for `(GameID, RaceID, SystemID)`.
 - **`FCT_SystemBody`** (`PK: SystemBodyID`): `GameID`, `SystemID`, `StarID`, `ParentBodyID`, `BodyTypeID`, `Name` (raw/internal name), `OrbitalDistance`, `Radius`, `Gravity`, `Mass`, `SurfaceTemp`, `BaseTemp`, `AtmosPress`, `HydroExt`, `RadiationLevel`, `DustLevel`, `RuinID`, `RuinRaceID`, `AbandonedFactories`, `Xcor`, `Ycor`.
 - **`FCT_SystemBodyName`** (`PK: (RaceID, SystemBodyID)`): `GameID`, `SystemID`, `Name` (race-specific display name). **Contains all bodies in known systems, including unsurveyed bodies.**
 - **`FCT_SystemBodySurveys`** (no declared PK; keys: `GameID`, `RaceID`, `SystemBodyID`): presence of a row indicates the body is **geologically surveyed** by `RaceID`.
@@ -46,7 +47,11 @@
 - **`FCT_RaceMineralData`** (keys: `RaceID`, `GameID`, `PopulationID`, `MineralID`, `MineralDataType` -> `DIM_MineralDataType.MineralDataType`, `Time`): `Amount` (historical mineral ledger).
 - **`FCT_RaceTech`** (keys: `GameID`, `TechID` -> `FCT_TechSystem.TechSystemID`, `RaceID`): `Obsolete`.
 - **`FCT_TechSystem`** (`PK: TechSystemID`): `Name`, `ComponentName`, `CategoryID` -> `DIM_ResearchCategories.CategoryID`, `RaceID`, `TechTypeID` -> `DIM_TechType.TechTypeID`, `DevelopCost`, `GameID` (**`0` for shared/base techs, `<GameID>` for race-designed techs**).
-- **`FCT_ResearchProject`** (`PK: ProjectID`): `GameID`, `RaceID`, `PopulationID`, `TechID`, `Facilities`, `ResSpecID` -> `FCT_Commander.CommanderID`, `ResearchPointsRequired`, `Pause`.
+- **`FCT_ResearchProject`** (`PK: ProjectID`): `GameID`, `RaceID`, `PopulationID`, `TechID`, `Facilities`, `ResSpecID` (**NOTE:** this is the tech's `ResearchFieldID`, NOT `CommanderID`), `ResearchPointsRequired`, `Pause`.
+  - Assigned scientists link from `FCT_Commander` via `CommanderType = 3 AND CommandType = 7 AND CommandID = FCT_ResearchProject.ProjectID` (`FCT_Commander.ResSpecID` -> `DIM_ResearchField.ResearchFieldID`; `FCT_CommanderBonuses.BonusID = 3` is Research bonus, `BonusID = 27` is Research Admin).
+- **`FCT_ShippingLines`** (`PK: ShippingLineID`): `GameID`, `EmpireID` (maps to player `RaceID`), `LineName`, `ShortName`, `ShipNum`, `WealthBalance`, `LastDividendPaid`, `MaxAssets`.
+- **`FCT_ShippingWealthData`** (keys: `GameID`, `ShippingLineID`, `ShipID`, `TradeTime`): `Contract`, `Colonist`, `Fuel`, `Amount`, `TradeGood`, `OriginPop`, `DestinationPop`.
+- **`FCT_PopInstallationDemand`** (keys: `GameID`, `PopulationID`, `InstallationID` -> `DIM_PlanetaryInstallation.PlanetaryInstallationID`): `Amount`, `Export` (`1` = export/supply, `0` = import/demand), `NonEssential`.
 
 ### D. Fleets, Ships, Classes & Commanders
 - **`FCT_Fleet`** (`PK: FleetID`): `GameID`, `RaceID`, `FleetName`, `SystemID`, `OrbitBodyID`, `ParentCommandID` -> `FCT_NavalAdminCommand.NavalAdminCommandID`, `Speed`, `Xcor`, `Ycor`, `CivilianFunction`, `ShippingLine`, `TFTraining`.
@@ -84,7 +89,7 @@ All alien intel tables are scoped per observing player race using **inconsistent
 Every query in Layer 1 (`packages/server/src/sync`) MUST bind `GameID` and the player's `RaceID` and enforce these invariants:
 
 1. **Systems:** Join `FCT_System` through `FCT_RaceSysSurvey` (`WHERE GameID = :gameId AND RaceID = :raceId`). Never query `FCT_System` or `FCT_Star` directly without an inner join to `FCT_RaceSysSurvey`.
-2. **Jump Points:** Only expose `FCT_JumpPoint` rows with a matching `FCT_RaceJumpPointSurvey` row (`RaceID = :raceId AND GameID = :gameId AND COALESCE(Hide, 0) = 0`), and only reveal `WPLink` destination system names if the linked system is also in `FCT_RaceSysSurvey` for `:raceId`.
+2. **Jump Points:** Only expose `FCT_JumpPoint` rows with a matching `FCT_RaceJumpPointSurvey` row where `RaceID = :raceId AND GameID = :gameId AND COALESCE(Hide, 0) = 0 AND (COALESCE(Charted, 0) = 1 OR COALESCE(Explored, 0) = 1)`, and only reveal `WPLink` destination system names if the linked system is also in `FCT_RaceSysSurvey` for `:raceId`.
 3. **System Bodies & Ruins:**
    - Known bodies in known systems come from `FCT_SystemBody` joined to `FCT_RaceSysSurvey` (`GameID` + `SystemID` + `RaceID = :raceId`), using `COALESCE(FCT_SystemBodyName.Name, FCT_SystemBody.Name)` for display name.
    - **Ruin fields (`RuinID`, `RuinRaceID`, `AbandonedFactories`, `ArtifactReserve`)** and **atmospheric detail (`FCT_AtmosphericGas`)** should be gated behind `FCT_SystemBodySurveys` (`GameID = :gameId AND RaceID = :raceId`) or an owned `FCT_Population` on that body unless confirmed otherwise.

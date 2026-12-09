@@ -51,7 +51,8 @@ describe("Layer 1 Fog-of-War & spoiler isolation", () => {
 
       // Systems: only Sol (SystemID=1), never Secret Home / Hidden Nebula (SystemID=2)
       expect(snapshot.systems.map((s) => s.systemId)).toEqual([1]);
-      expect(snapshot.systems[0]?.knownJumpPointsCount).toBe(1); // Hide=1 excluded
+      expect(snapshot.systems[0]?.knownJumpPointsCount).toBe(1); // Hide=1 and Charted=0/Explored=0 excluded
+      expect(snapshot.systems[0]?.gravSurveyedLocationsCount).toBe(0);
 
       // Minerals: ONLY Earth (10), NEVER Unsurveyed Titan (11 in FCT_SystemBodyName!) or Hidden Prime (20)
       expect(snapshot.surveyedMineralBodies.map((b) => b.systemBodyId)).toEqual([10]);
@@ -61,12 +62,37 @@ describe("Layer 1 Fog-of-War & spoiler isolation", () => {
 
       // Colonies & Ships: only player race 909 and Destroyed=0
       expect(snapshot.colonies.map((c) => c.populationId)).toEqual([52443]);
-      expect(snapshot.colonies[0]?.installations).toEqual({ Mine: 120 });
+      expect(snapshot.colonies[0]?.installations).toEqual({
+        Mine: 120,
+        "Research Facility": 14,
+      });
       expect(snapshot.ships.map((s) => s.shipId)).toEqual([101]);
 
-      // Techs: includes both GameID=0 base tech and GameID=161 custom tech
+      // Techs & Scientists: CommandType=7 join, specialty match, idle labs, queue
       expect(snapshot.totals.researchedTechCount).toBe(2);
       expect(snapshot.researchProjects[0]?.scientistName).toBe("Dr. Elena Vance");
+      expect(snapshot.researchProjects[0]?.specialtyMatch).toBe(true);
+      expect(snapshot.researchProjects[0]?.scientistResearchBonus).toBe(1.25);
+      expect(snapshot.researchSummary.totalLabs).toBe(14);
+      expect(snapshot.researchSummary.activeLabs).toBe(10);
+      expect(snapshot.researchSummary.idleLabs).toBe(4);
+      expect(snapshot.researchSummary.queuedProjects).toHaveLength(1);
+
+      // Mineral Economy & Runway
+      const duranium = snapshot.mineralEconomy.find((m) => m.name === "Duranium");
+      expect(duranium?.annualIncome).toBe(5000);
+      expect(duranium?.annualBurn).toBe(8000);
+      expect(duranium?.netAnnualFlow).toBe(-3000);
+      expect(duranium?.runwayYears).toBe(6.7);
+      expect(duranium?.surveyedReserves).toBe(50000); // Unsurveyed Titan's 999999 NOT leaked!
+
+      // Production & Civilian Economy
+      expect(snapshot.productionPipeline.industrialProjects).toHaveLength(1);
+      expect(snapshot.productionPipeline.shipyards).toHaveLength(1);
+      expect(snapshot.productionPipeline.shipyardTasks).toHaveLength(1);
+      expect(snapshot.civilianEconomy.shippingLines[0]?.lineName).toBe("Aurelius Freight Group");
+      expect(snapshot.civilianEconomy.recentTripsCount).toBe(1);
+      expect(snapshot.civilianEconomy.installationContracts).toHaveLength(1);
 
       // Alien Intel: ONLY contacted race 951 (via FCT_AlienRace), never uncontacted 950
       expect(snapshot.knownAlienRaces).toHaveLength(1);

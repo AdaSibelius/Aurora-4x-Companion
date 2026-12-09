@@ -59,7 +59,16 @@ export function createSyntheticAuroraDb(dbPath: string): void {
         GameID INTEGER,
         RaceID INTEGER,
         WarpPointID INTEGER,
+        Charted INTEGER DEFAULT 0,
+        Explored INTEGER DEFAULT 0,
         Hide INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE FCT_RaceSurveyLocation (
+        RaceID INTEGER,
+        GameID INTEGER,
+        SystemID INTEGER,
+        LocationNumber INTEGER
       );
 
       CREATE TABLE FCT_SystemBody (
@@ -99,7 +108,8 @@ export function createSyntheticAuroraDb(dbPath: string): void {
 
       CREATE TABLE DIM_PlanetaryInstallation (
         PlanetaryInstallationID INTEGER PRIMARY KEY,
-        Name TEXT
+        Name TEXT,
+        ResearchValue REAL DEFAULT 0
       );
 
       CREATE TABLE FCT_Population (
@@ -115,6 +125,8 @@ export function createSyntheticAuroraDb(dbPath: string): void {
         MaintenanceStockpile REAL,
         SystemID INTEGER,
         SystemBodyID INTEGER,
+        ColonistDestination INTEGER DEFAULT 0,
+        AvailableColonists REAL DEFAULT 0,
         Duranium REAL DEFAULT 0,
         Neutronium REAL DEFAULT 0,
         Corbomite REAL DEFAULT 0,
@@ -150,7 +162,9 @@ export function createSyntheticAuroraDb(dbPath: string): void {
         Size REAL,
         MaxSpeed INTEGER,
         Commercial INTEGER,
-        Crew INTEGER
+        Crew INTEGER,
+        CargoCapacity INTEGER DEFAULT 0,
+        ColonistCapacity INTEGER DEFAULT 0
       );
 
       CREATE TABLE FCT_Fleet (
@@ -175,13 +189,26 @@ export function createSyntheticAuroraDb(dbPath: string): void {
         CrewMorale REAL,
         CurrentCrew INTEGER,
         RaceID INTEGER,
-        ShipClassID INTEGER
+        ShipClassID INTEGER,
+        ShippingLineID INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE DIM_ResearchField (
+        ResearchFieldID INTEGER PRIMARY KEY,
+        FieldName TEXT
+      );
+
+      CREATE TABLE DIM_TechType (
+        TechTypeID INTEGER PRIMARY KEY,
+        Description TEXT,
+        FieldID INTEGER
       );
 
       CREATE TABLE FCT_TechSystem (
         TechSystemID INTEGER PRIMARY KEY,
         Name TEXT,
-        GameID INTEGER DEFAULT 0
+        GameID INTEGER DEFAULT 0,
+        TechTypeID INTEGER DEFAULT 0
       );
 
       CREATE TABLE FCT_RaceTech (
@@ -194,7 +221,19 @@ export function createSyntheticAuroraDb(dbPath: string): void {
         CommanderID INTEGER PRIMARY KEY,
         GameID INTEGER,
         RaceID INTEGER,
-        Name TEXT
+        Name TEXT,
+        CommanderType INTEGER DEFAULT 3,
+        CommandType INTEGER DEFAULT 0,
+        CommandID INTEGER DEFAULT 0,
+        ResSpecID INTEGER DEFAULT 0,
+        Deceased INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE FCT_CommanderBonuses (
+        CommanderID INTEGER,
+        BonusID INTEGER,
+        BonusValue REAL,
+        GameID INTEGER
       );
 
       CREATE TABLE FCT_ResearchProject (
@@ -207,6 +246,109 @@ export function createSyntheticAuroraDb(dbPath: string): void {
         ResSpecID INTEGER,
         ResearchPointsRequired REAL,
         Pause INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE FCT_ResearchQueue (
+        GameID INTEGER,
+        PopulationID INTEGER,
+        TechSystemID INTEGER,
+        CurrentProjectID INTEGER,
+        ResearchOrder INTEGER
+      );
+
+      CREATE TABLE DIM_MineralDataType (
+        MineralDataType INTEGER PRIMARY KEY,
+        Income INTEGER DEFAULT 0,
+        DisplayOrder INTEGER DEFAULT 0,
+        Description TEXT
+      );
+
+      CREATE TABLE FCT_RaceMineralData (
+        RaceID INTEGER,
+        GameID INTEGER,
+        PopulationID INTEGER,
+        MineralID INTEGER,
+        MineralDataType INTEGER,
+        Time REAL,
+        Amount REAL
+      );
+
+      CREATE TABLE FCT_IndustrialProjects (
+        ProjectID INTEGER PRIMARY KEY,
+        GameID INTEGER,
+        RaceID INTEGER,
+        PopulationID INTEGER,
+        ProductionType INTEGER DEFAULT 0,
+        Amount REAL DEFAULT 0,
+        PartialCompletion REAL DEFAULT 0,
+        ProdPerUnit REAL DEFAULT 0,
+        Percentage REAL DEFAULT 0,
+        Description TEXT,
+        Pause INTEGER DEFAULT 0,
+        Queue INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE FCT_Shipyard (
+        ShipyardID INTEGER PRIMARY KEY,
+        GameID INTEGER,
+        RaceID INTEGER,
+        PopulationID INTEGER,
+        SYType INTEGER DEFAULT 1,
+        ShipyardName TEXT,
+        Slipways REAL DEFAULT 1,
+        Capacity REAL DEFAULT 1000,
+        BuildClassID INTEGER DEFAULT 0,
+        RetoolClassID INTEGER DEFAULT 0,
+        TaskType INTEGER DEFAULT 0,
+        RequiredBP REAL DEFAULT 0,
+        CompletedBP REAL DEFAULT 0,
+        PauseActivity INTEGER DEFAULT 0
+      );
+
+      CREATE TABLE FCT_ShipyardTask (
+        TaskID INTEGER PRIMARY KEY,
+        GameID INTEGER,
+        RaceID INTEGER,
+        PopulationID INTEGER,
+        ShipyardID INTEGER,
+        TaskTypeID INTEGER DEFAULT 0,
+        ClassID INTEGER DEFAULT 0,
+        TotalBP REAL DEFAULT 0,
+        CompletedBP REAL DEFAULT 0,
+        Paused INTEGER DEFAULT 0,
+        UnitName TEXT
+      );
+
+      CREATE TABLE FCT_ShippingLines (
+        ShippingLineID INTEGER PRIMARY KEY,
+        GameID INTEGER,
+        EmpireID INTEGER,
+        LineName TEXT,
+        ShortName TEXT,
+        ShipNum INTEGER DEFAULT 0,
+        WealthBalance REAL DEFAULT 0,
+        LastDividendPaid REAL DEFAULT 0,
+        MaxAssets REAL DEFAULT 0
+      );
+
+      CREATE TABLE FCT_ShippingWealthData (
+        GameID INTEGER,
+        ShippingLineID INTEGER,
+        ShipID INTEGER,
+        Contract INTEGER DEFAULT 0,
+        Colonist INTEGER DEFAULT 0,
+        Fuel INTEGER DEFAULT 0,
+        Amount REAL DEFAULT 0,
+        TradeTime REAL DEFAULT 0
+      );
+
+      CREATE TABLE FCT_PopInstallationDemand (
+        PopulationID INTEGER,
+        InstallationID INTEGER,
+        Amount REAL DEFAULT 0,
+        Export INTEGER DEFAULT 0,
+        GameID INTEGER,
+        NonEssential INTEGER DEFAULT 0
       );
 
       CREATE TABLE FCT_AlienRace (
@@ -295,8 +437,11 @@ export function createSyntheticAuroraDb(dbPath: string): void {
     db.prepare(`INSERT INTO FCT_Star VALUES (?, ?, ?, ?)`).run(1, 161, 1, "Sol");
     db.prepare(`INSERT INTO FCT_JumpPoint VALUES (?, ?, ?)`).run(10, 161, 1);
     db.prepare(`INSERT INTO FCT_JumpPoint VALUES (?, ?, ?)`).run(11, 161, 1);
-    db.prepare(`INSERT INTO FCT_RaceJumpPointSurvey VALUES (?, ?, ?, ?)`).run(161, 909, 10, 0);
-    db.prepare(`INSERT INTO FCT_RaceJumpPointSurvey VALUES (?, ?, ?, ?)`).run(161, 909, 11, 1);
+    db.prepare(`INSERT INTO FCT_JumpPoint VALUES (?, ?, ?)`).run(12, 161, 1);
+    // 10 = charted & visible, 11 = hidden, 12 = uncharted (Charted=0, Explored=0 -> MUST be excluded!)
+    db.prepare(`INSERT INTO FCT_RaceJumpPointSurvey VALUES (?, ?, ?, ?, ?, ?)`).run(161, 909, 10, 1, 0, 0);
+    db.prepare(`INSERT INTO FCT_RaceJumpPointSurvey VALUES (?, ?, ?, ?, ?, ?)`).run(161, 909, 11, 1, 0, 1);
+    db.prepare(`INSERT INTO FCT_RaceJumpPointSurvey VALUES (?, ?, ?, ?, ?, ?)`).run(161, 909, 12, 0, 0, 0);
 
     // Bodies: 10 is surveyed, 11 is in FCT_SystemBodyName ONLY (unsurveyed!), 20 is in unknown System 2
     db.prepare(`INSERT INTO FCT_SystemBody VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
@@ -320,23 +465,26 @@ export function createSyntheticAuroraDb(dbPath: string): void {
     db.prepare(`INSERT INTO FCT_MineralDeposit VALUES (?, ?, ?, ?, ?, ?)`).run(161, 11, 2, 20, 777777, 1.0);
 
     // Colonies & Installations
-    db.prepare(`INSERT INTO DIM_PlanetaryInstallation VALUES (?, ?)`).run(1, "Mine");
-    db.prepare(`INSERT INTO FCT_Population (PopulationID, GameID, RaceID, PopName, Capital, Population, Efficiency, UnrestPoints, FuelStockpile, MaintenanceStockpile, SystemID, SystemBodyID, Duranium, Sorium) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      52443, 161, 909, "Earth", 1, 1100.5, 1.0, 0, 500000, 2000, 1, 10, 20000, 15000,
+    db.prepare(`INSERT INTO DIM_PlanetaryInstallation VALUES (?, ?, ?)`).run(1, "Mine", 0);
+    db.prepare(`INSERT INTO DIM_PlanetaryInstallation VALUES (?, ?, ?)`).run(2, "Research Facility", 1);
+    db.prepare(`INSERT INTO DIM_PlanetaryInstallation VALUES (?, ?, ?)`).run(3, "Infrastructure", 0);
+    db.prepare(`INSERT INTO FCT_Population (PopulationID, GameID, RaceID, PopName, Capital, Population, Efficiency, UnrestPoints, FuelStockpile, MaintenanceStockpile, SystemID, SystemBodyID, ColonistDestination, AvailableColonists, Duranium, Sorium) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      52443, 161, 909, "Earth", 1, 1100.5, 1.0, 0, 500000, 2000, 1, 10, 1, 20.5, 20000, 15000,
     );
     db.prepare(`INSERT INTO FCT_Population (PopulationID, GameID, RaceID, PopName, Capital, Population, Efficiency, UnrestPoints, FuelStockpile, MaintenanceStockpile, SystemID, SystemBodyID, Duranium, Sorium) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       95001, 161, 950, "Secret Colony", 1, 900.0, 1.0, 0, 999999, 5000, 2, 20, 99999, 99999,
     );
     db.prepare(`INSERT INTO FCT_PopulationInstallations VALUES (?, ?, ?, ?)`).run(161, 52443, 1, 120);
+    db.prepare(`INSERT INTO FCT_PopulationInstallations VALUES (?, ?, ?, ?)`).run(161, 52443, 2, 14);
     db.prepare(`INSERT INTO FCT_PopulationInstallations VALUES (?, ?, ?, ?)`).run(161, 95001, 1, 500);
 
     // Fleets & Ships
     db.prepare(`INSERT INTO FCT_HullDescription VALUES (?, ?, ?)`).run(1, "Geological Survey Craft", "GEC");
-    db.prepare(`INSERT INTO FCT_ShipClass VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      1, "Imperial Standard", 161, 909, 1, 60.5, 328, 0, 53,
+    db.prepare(`INSERT INTO FCT_ShipClass VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      1, "Imperial Standard", 161, 909, 1, 60.5, 328, 0, 53, 0, 0,
     );
-    db.prepare(`INSERT INTO FCT_ShipClass VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      2, "Secret Dreadnought", 161, 950, 1, 400, 5000, 0, 400,
+    db.prepare(`INSERT INTO FCT_ShipClass VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      2, "Secret Dreadnought", 161, 950, 1, 400, 5000, 0, 400, 0, 0,
     );
 
     db.prepare(`INSERT INTO FCT_Fleet VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
@@ -346,24 +494,58 @@ export function createSyntheticAuroraDb(dbPath: string): void {
       9500, 161, "Secret Armada", 950, 2, 5000, 0, 0,
     );
 
-    db.prepare(`INSERT INTO FCT_Ship VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      101, 161, 100, "IMS Discovery", 50000, 0, 40000, 1, 53, 909, 1,
+    db.prepare(`INSERT INTO FCT_Ship VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      101, 161, 100, "IMS Discovery", 50000, 0, 40000, 1, 53, 909, 1, 0,
     );
-    db.prepare(`INSERT INTO FCT_Ship VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      102, 161, 100, "IMS Lost", 10000, 1, 0, 1, 0, 909, 1,
+    db.prepare(`INSERT INTO FCT_Ship VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      102, 161, 100, "IMS Lost", 10000, 1, 0, 1, 0, 909, 1, 0,
     );
-    db.prepare(`INSERT INTO FCT_Ship VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      9501, 161, 9500, "NPR Flagship", 10000, 0, 99999, 1, 400, 950, 2,
+    db.prepare(`INSERT INTO FCT_Ship VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      9501, 161, 9500, "NPR Flagship", 10000, 0, 99999, 1, 400, 950, 2, 0,
     );
 
     // Research & Techs (GameID=0 base + GameID=161 custom)
-    db.prepare(`INSERT INTO FCT_TechSystem VALUES (?, ?, ?)`).run(1, "Trans-Newtonian Technology", 0);
-    db.prepare(`INSERT INTO FCT_TechSystem VALUES (?, ?, ?)`).run(2, "Custom Ion Engine", 161);
+    db.prepare(`INSERT INTO DIM_ResearchField VALUES (?, ?)`).run(5, "Construction / Production");
+    db.prepare(`INSERT INTO DIM_TechType VALUES (?, ?, ?)`).run(10, "Construction", 5);
+    db.prepare(`INSERT INTO FCT_TechSystem VALUES (?, ?, ?, ?)`).run(1, "Trans-Newtonian Technology", 0, 10);
+    db.prepare(`INSERT INTO FCT_TechSystem VALUES (?, ?, ?, ?)`).run(2, "Custom Ion Engine", 161, 10);
     db.prepare(`INSERT INTO FCT_RaceTech VALUES (?, ?, ?)`).run(161, 1, 909);
     db.prepare(`INSERT INTO FCT_RaceTech VALUES (?, ?, ?)`).run(161, 2, 909);
-    db.prepare(`INSERT INTO FCT_Commander VALUES (?, ?, ?, ?)`).run(501, 161, 909, "Dr. Elena Vance");
+    db.prepare(`INSERT INTO FCT_Commander VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      501, 161, 909, "Dr. Elena Vance", 3, 7, 701, 5, 0,
+    );
+    db.prepare(`INSERT INTO FCT_CommanderBonuses VALUES (?, ?, ?, ?)`).run(501, 3, 1.25, 161);
     db.prepare(`INSERT INTO FCT_ResearchProject VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      701, 161, 1, 909, 52443, 10, 501, 2500, 0,
+      701, 161, 1, 909, 52443, 10, 5, 2500, 0,
+    );
+    db.prepare(`INSERT INTO FCT_ResearchQueue VALUES (?, ?, ?, ?, ?)`).run(161, 52443, 2, 701, 1);
+
+    // Mineral Economy ledger (Duranium: +5000 mining, -8000 construction => net -3000/yr, stockpile 20000 => 6.7y)
+    db.prepare(`INSERT INTO DIM_MineralDataType VALUES (?, ?, ?, ?)`).run(1, 1, 10, "Mining");
+    db.prepare(`INSERT INTO DIM_MineralDataType VALUES (?, ?, ?, ?)`).run(4, 0, 100, "Construction");
+    db.prepare(`INSERT INTO FCT_RaceMineralData VALUES (?, ?, ?, ?, ?, ?, ?)`).run(909, 161, 52443, 1, 1, 90000, 5000);
+    db.prepare(`INSERT INTO FCT_RaceMineralData VALUES (?, ?, ?, ?, ?, ?, ?)`).run(909, 161, 52443, 1, 4, 95000, 8000);
+
+    // Production & Shipyards
+    db.prepare(`INSERT INTO FCT_IndustrialProjects VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      1, 161, 909, 52443, 0, 50, 0.4, 120, 60, "Infrastructure", 0, 0,
+    );
+    db.prepare(`INSERT INTO FCT_Shipyard VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      10, 161, 909, 52443, 1, "Orbital Foundry", 2, 5000, 1, 0, 0, 0, 0, 0,
+    );
+    db.prepare(`INSERT INTO FCT_ShipyardTask VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      20, 161, 909, 52443, 10, 0, 1, 1000, 450, 0, "IMS Vanguard",
+    );
+
+    // Civilian Economy
+    db.prepare(`INSERT INTO FCT_ShippingLines VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      301, 161, 909, "Aurelius Freight Group", "Aurelius", 0, 4200, 120, 2500,
+    );
+    db.prepare(`INSERT INTO FCT_ShippingWealthData VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      161, 301, 0, 1, 0, 0, 350, 95000,
+    );
+    db.prepare(`INSERT INTO FCT_PopInstallationDemand VALUES (?, ?, ?, ?, ?, ?)`).run(
+      52443, 3, 5000, 1, 161, 0,
     );
 
     // Alien Intel (951 contacted by 909, 950 NOT contacted!)
@@ -429,8 +611,8 @@ export function advanceSyntheticTurn(dbPath: string): void {
     db.prepare(`INSERT INTO FCT_Population (PopulationID, GameID, RaceID, PopName, Capital, Population, Efficiency, UnrestPoints, FuelStockpile, MaintenanceStockpile, SystemID, SystemBodyID, Duranium) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       52447, 161, 909, "Luna", 0, 1.2, 1.0, 0, 0, 0, 1, 12, 500,
     );
-    db.prepare(`INSERT INTO FCT_Ship VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      103, 161, 100, "IMS Pioneer", 180000, 0, 44000, 1, 53, 909, 1,
+    db.prepare(`INSERT INTO FCT_Ship VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      103, 161, 100, "IMS Pioneer", 180000, 0, 44000, 1, 53, 909, 1, 0,
     );
     db.prepare(`INSERT INTO FCT_AlienRace VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       952, 909, 161, "Archon Collective", 190000, 1, "ARC", 0, 0,
