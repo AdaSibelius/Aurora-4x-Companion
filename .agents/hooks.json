@@ -1,0 +1,25 @@
+{
+  "db-and-branch-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/guard-db-staging.mjs",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "quality-gates": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./hooks/run-quality-gates.mjs",
+        "timeout": 60
+      }
+    ]
+  }
+}

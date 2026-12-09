@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify no database or generated assets are tracked
+        run: |
+          if [ -n "$(git ls-files '*.db' '*.db-*' '*.sqlite*' 'data/**' 'assets/generated/**')" ]; then
+            echo "Error: forbidden database or generated asset files are tracked in git."
+            git ls-files '*.db' '*.db-*' '*.sqlite*' 'data/**' 'assets/generated/**'
+            exit 1
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests (synthetic fixtures)
+        run: pnpm test

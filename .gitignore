@@ -1,0 +1,20 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local secrets & OS junk
+.env
+.env.*
+.DS_Store
+
+# Aurora 4X save files & local databases (NEVER commit)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+data/
+
+# Generated narrative illustrations
+assets/generated/
