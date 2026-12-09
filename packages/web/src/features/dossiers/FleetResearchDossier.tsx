@@ -85,7 +85,19 @@ export function FleetResearchDossier({ overview }: FleetResearchDossierProps) {
                         </span>
                       ) : null}
                     </td>
-                    <td className="py-2 pr-4 text-[#b7c7d8]">{rp.scientistName}</td>
+                    <td className="py-2 pr-4 text-[#b7c7d8]">
+                      <span>{rp.scientistName}</span>
+                      {rp.scientistResearchBonus !== null ? (
+                        <span className="ml-1.5 font-mono text-[11px] text-[#c89d54]">
+                          +{Math.round((rp.scientistResearchBonus - 1) * 100)}%
+                        </span>
+                      ) : null}
+                      {rp.specialtyMatch ? (
+                        <span className="ml-1.5 rounded bg-[#172b20] px-1.5 py-0.5 text-[10px] text-[#7bc496]">
+                          Match
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="py-2 pr-4 text-[#9fb3c8]">{rp.colonyName}</td>
                     <td className="py-2 pr-4 text-right font-mono">{rp.facilities}</td>
                     <td className="py-2 text-right font-mono">

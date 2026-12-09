@@ -43,7 +43,20 @@ export function OverviewTab({ overview }: OverviewTabProps) {
         borderColor: "#233347",
         textStyle: { color: "#e7dec8", fontSize: 12 },
       },
-      grid: { left: 56, right: 20, top: 18, bottom: 32 },
+      grid: { left: 56, right: 20, top: 18, bottom: 54 },
+      dataZoom: [
+        { type: "inside", start: 0, end: 100 },
+        {
+          type: "slider",
+          height: 18,
+          bottom: 6,
+          borderColor: "#233347",
+          backgroundColor: "#0d141e",
+          fillerColor: "rgba(200, 157, 84, 0.2)",
+          handleStyle: { color: "#c89d54" },
+          textStyle: { color: "#8ea2b8", fontSize: 10 },
+        },
+      ],
       xAxis: {
         type: "category",
         data: dates,

@@ -39,6 +39,7 @@ export const KnownSystemSchema = z.object({
   y: z.number(),
   starsCount: z.number().int().nonnegative(),
   knownJumpPointsCount: z.number().int().nonnegative(),
+  gravSurveyedLocationsCount: z.number().int().nonnegative().default(0),
   surveyedBodiesCount: z.number().int().nonnegative(),
   totalKnownBodiesCount: z.number().int().nonnegative(),
 });
@@ -123,14 +124,150 @@ export const ResearchProjectSnapshotSchema = z.object({
   projectId: z.number().int(),
   techId: z.number().int(),
   techName: z.string(),
+  techFieldName: z.string().default("General"),
   populationId: z.number().int(),
   colonyName: z.string(),
   facilities: z.number(),
   scientistName: z.string(),
+  scientistSpecField: z.string().nullable().default(null),
+  specialtyMatch: z.boolean().default(false),
+  scientistResearchBonus: z.number().nullable().default(null),
   pointsRequired: z.number(),
   paused: z.boolean(),
 });
 export type ResearchProjectSnapshot = z.infer<typeof ResearchProjectSnapshotSchema>;
+
+export const QueuedResearchSchema = z.object({
+  populationId: z.number().int(),
+  colonyName: z.string(),
+  techId: z.number().int(),
+  techName: z.string(),
+  researchOrder: z.number().int(),
+  currentProjectId: z.number().int(),
+});
+export type QueuedResearch = z.infer<typeof QueuedResearchSchema>;
+
+export const ResearchSummarySchema = z.object({
+  totalLabs: z.number().nonnegative(),
+  activeLabs: z.number().nonnegative(),
+  idleLabs: z.number().nonnegative(),
+  queuedProjects: z.array(QueuedResearchSchema),
+});
+export type ResearchSummary = z.infer<typeof ResearchSummarySchema>;
+
+export const MineralEconomyRowSchema = z.object({
+  materialId: z.number().int(),
+  name: MineralNameSchema,
+  currentStockpile: z.number(),
+  surveyedReserves: z.number(),
+  surveyedBodiesCount: z.number().int().nonnegative(),
+  annualIncome: z.number(),
+  annualBurn: z.number(),
+  netAnnualFlow: z.number(),
+  runwayYears: z.number().nullable(),
+  incomeBySource: z.record(z.string(), z.number()),
+  burnBySource: z.record(z.string(), z.number()),
+});
+export type MineralEconomyRow = z.infer<typeof MineralEconomyRowSchema>;
+
+export const IndustrialProjectSnapshotSchema = z.object({
+  projectId: z.number().int(),
+  populationId: z.number().int(),
+  colonyName: z.string(),
+  description: z.string(),
+  amountRemaining: z.number(),
+  partialCompletion: z.number(),
+  prodPerUnit: z.number(),
+  percentage: z.number(),
+  paused: z.boolean(),
+  queue: z.number().int(),
+});
+export type IndustrialProjectSnapshot = z.infer<typeof IndustrialProjectSnapshotSchema>;
+
+export const ShipyardSnapshotSchema = z.object({
+  shipyardId: z.number().int(),
+  populationId: z.number().int(),
+  colonyName: z.string(),
+  name: z.string(),
+  syType: z.enum(["Naval", "Commercial"]),
+  slipways: z.number(),
+  capacity: z.number(),
+  buildClassName: z.string().nullable(),
+  retoolClassName: z.string().nullable(),
+  taskType: z.number().int(),
+  requiredBp: z.number(),
+  completedBp: z.number(),
+  paused: z.boolean(),
+});
+export type ShipyardSnapshot = z.infer<typeof ShipyardSnapshotSchema>;
+
+export const ShipyardTaskSnapshotSchema = z.object({
+  taskId: z.number().int(),
+  shipyardId: z.number().int(),
+  shipyardName: z.string(),
+  unitName: z.string(),
+  className: z.string(),
+  totalBp: z.number(),
+  completedBp: z.number(),
+  paused: z.boolean(),
+});
+export type ShipyardTaskSnapshot = z.infer<typeof ShipyardTaskSnapshotSchema>;
+
+export const ProductionPipelineSchema = z.object({
+  industrialProjects: z.array(IndustrialProjectSnapshotSchema),
+  shipyards: z.array(ShipyardSnapshotSchema),
+  shipyardTasks: z.array(ShipyardTaskSnapshotSchema),
+});
+export type ProductionPipeline = z.infer<typeof ProductionPipelineSchema>;
+
+export const ShippingLineSnapshotSchema = z.object({
+  shippingLineId: z.number().int(),
+  lineName: z.string(),
+  shortName: z.string(),
+  wealthBalance: z.number(),
+  lastDividendPaid: z.number(),
+  maxAssets: z.number(),
+  activeShipsCount: z.number().int().nonnegative(),
+  totalTonnage: z.number().nonnegative(),
+  cargoCapacity: z.number().nonnegative(),
+  colonistCapacity: z.number().nonnegative(),
+});
+export type ShippingLineSnapshot = z.infer<typeof ShippingLineSnapshotSchema>;
+
+export const InstallationContractSnapshotSchema = z.object({
+  populationId: z.number().int(),
+  colonyName: z.string(),
+  installationName: z.string(),
+  amount: z.number(),
+  isExport: z.boolean(),
+  nonEssential: z.boolean(),
+});
+export type InstallationContractSnapshot = z.infer<
+  typeof InstallationContractSnapshotSchema
+>;
+
+export const ColonistFlowSnapshotSchema = z.object({
+  populationId: z.number().int(),
+  colonyName: z.string(),
+  colonistDestination: z.number().int(),
+  availableColonistsMillions: z.number(),
+  populationMillions: z.number(),
+});
+export type ColonistFlowSnapshot = z.infer<typeof ColonistFlowSnapshotSchema>;
+
+export const CivilianEconomySchema = z.object({
+  shippingLines: z.array(ShippingLineSnapshotSchema),
+  totalCivilianShips: z.number().int().nonnegative(),
+  totalCivilianTonnage: z.number().nonnegative(),
+  recentTripsCount: z.number().int().nonnegative(),
+  colonistTripsCount: z.number().int().nonnegative(),
+  contractTripsCount: z.number().int().nonnegative(),
+  fuelTripsCount: z.number().int().nonnegative(),
+  recentRevenue: z.number(),
+  installationContracts: z.array(InstallationContractSnapshotSchema),
+  colonistFlows: z.array(ColonistFlowSnapshotSchema),
+});
+export type CivilianEconomy = z.infer<typeof CivilianEconomySchema>;
 
 export const KnownAlienRaceSchema = z.object({
   alienRaceId: z.number().int(),
@@ -175,6 +312,30 @@ export const EmpireSnapshotSchema = z.object({
   fleets: z.array(FleetSnapshotSchema),
   ships: z.array(ShipSnapshotSchema),
   researchProjects: z.array(ResearchProjectSnapshotSchema),
+  researchSummary: ResearchSummarySchema.default({
+    totalLabs: 0,
+    activeLabs: 0,
+    idleLabs: 0,
+    queuedProjects: [],
+  }),
+  mineralEconomy: z.array(MineralEconomyRowSchema).default([]),
+  productionPipeline: ProductionPipelineSchema.default({
+    industrialProjects: [],
+    shipyards: [],
+    shipyardTasks: [],
+  }),
+  civilianEconomy: CivilianEconomySchema.default({
+    shippingLines: [],
+    totalCivilianShips: 0,
+    totalCivilianTonnage: 0,
+    recentTripsCount: 0,
+    colonistTripsCount: 0,
+    contractTripsCount: 0,
+    fuelTripsCount: 0,
+    recentRevenue: 0,
+    installationContracts: [],
+    colonistFlows: [],
+  }),
   knownAlienRaces: z.array(KnownAlienRaceSchema),
 });
 export type EmpireSnapshot = z.infer<typeof EmpireSnapshotSchema>;

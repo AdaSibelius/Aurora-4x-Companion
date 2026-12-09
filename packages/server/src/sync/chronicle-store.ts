@@ -204,6 +204,15 @@ export class ChronicleStore {
       .get(anchor.gameId, anchor.raceId, anchor.gameTime) as SqlRow | undefined;
 
     if (existing && typeof existing.id === "number") {
+      this.db
+        .prepare(
+          `
+          UPDATE snapshots
+          SET captured_at_iso = ?, totals_json = ?, snapshot_json = ?
+          WHERE id = ?
+        `,
+        )
+        .run(capturedAtIso, JSON.stringify(totals), JSON.stringify(snapshot), existing.id);
       return { snapshotId: existing.id, isDuplicateTurn: true };
     }
 

@@ -3,11 +3,12 @@ import type {
   NarrateRequest,
   StoredCampaign,
 } from "@aurora4x/shared";
-import { Compass, Newspaper, RefreshCw, Rocket, ShieldCheck } from "lucide-react";
+import { BarChart3, Compass, Newspaper, RefreshCw, Rocket, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { DispatchesTab } from "./features/dispatches/DispatchesTab.js";
 import { FleetResearchDossier } from "./features/dossiers/FleetResearchDossier.js";
 import { SystemsDossier } from "./features/dossiers/SystemsDossier.js";
+import { EconomyProductionTab } from "./features/economy/EconomyProductionTab.js";
 import { OverviewTab } from "./features/timeline/OverviewTab.js";
 import {
   fetchCampaigns,
@@ -16,7 +17,7 @@ import {
   triggerSync,
 } from "./lib/api.js";
 
-type TabId = "overview" | "dispatches" | "systems" | "fleet";
+type TabId = "overview" | "economy" | "dispatches" | "systems" | "fleet";
 
 const DEFAULT_TARGET = { gameId: 161, raceId: 909 };
 
@@ -150,6 +151,7 @@ export function App() {
           {(
             [
               ["overview", "Overview & Timelines", Compass],
+              ["economy", "Economy & Production", BarChart3],
               ["dispatches", "Newsroom Dispatches", Newspaper],
               ["systems", "Systems & Colonies", Compass],
               ["fleet", "Fleet & Research", Rocket],
@@ -203,6 +205,8 @@ export function App() {
           </div>
         ) : activeTab === "overview" ? (
           <OverviewTab overview={overview} />
+        ) : activeTab === "economy" ? (
+          <EconomyProductionTab overview={overview} />
         ) : activeTab === "dispatches" ? (
           <DispatchesTab
             dispatches={overview.dispatches}
