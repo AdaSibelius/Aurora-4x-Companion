@@ -33,10 +33,10 @@
 - **`FCT_MissileGeoSurvey`** (`PK: (SystemBodyID, RaceID)`): `GameID`, `SurveyPoints` (partial geo-survey progress).
 - **`FCT_AtmosphericGas`** (keys: `GameID`, `SystemBodyID`, `AtmosGasID` -> `DIM_Gases.GasID`): `AtmosGasPercentage`, `GasAtm`, `FrozenOut`.
 - **`FCT_MineralDeposit`** (keys: `GameID`, `MaterialID`, `SystemID`, `SystemBodyID`): `Amount`, `Accessibility`, `HalfOriginalAmount`, `OriginalAcc`.
-  - `MaterialID` (`1..11`) matches the 11 trans-Newtonian minerals in `FCT_Population` / `DIM_PlanetaryInstallation` order: `1=Duranium, 2=Neutronium, 3=Corbomite, 4=Tritanium, 5=Boronide, 6=Mercassium, 7=Vendarite, 8=Sorium, 9=Uridium, 10=Corundium, 11=Gallicite` (verify individual ID labels when building mineral display fixtures).
+  - `MaterialID` (`1..11`) verified directly via `FCT_ClassMaterials` vs `FCT_ShipDesignComponents` mineral sums on `ShipClassID = 75951`: `1=Duranium, 2=Neutronium, 3=Corbomite, 4=Tritanium, 5=Boronide, 6=Mercassium, 7=Vendarite, 8=Sorium, 9=Uridium, 10=Corundium, 11=Gallicite`.
 
 ### C. Colonies, Economy, Industry & Research
-- **`FCT_Population`** (no declared PK; logical key: `PopulationID`): `GameID`, `RaceID`, `SpeciesID`, `PopName`, `Capital`, `Population`, `SystemID`, `SystemBodyID`, `FuelStockpile`, `MaintenanceStockpile`, `Efficiency`, `UnrestPoints`, `PoliticalStatus` -> `DIM_PopPoliticalStatus.StatusID`, plus mineral stockpile columns (`Duranium`..`Gallicite`, `LastDuranium`..`LastGallicite`, `ReserveDuranium`..`ReserveGallicite`).
+- **`FCT_Population`** (no declared PK; logical key: `PopulationID`): `GameID`, `RaceID`, `SpeciesID`, `PopName`, `Capital`, `Population` (**in millions**, e.g. Earth `1178.22`M, Luna `0.010`M), `SystemID`, `SystemBodyID`, `FuelStockpile`, `MaintenanceStockpile`, `Efficiency`, `UnrestPoints`, `PoliticalStatus` -> `DIM_PopPoliticalStatus.StatusID`, plus mineral stockpile columns (`Duranium`..`Gallicite`, `LastDuranium`..`LastGallicite`, `ReserveDuranium`..`ReserveGallicite`).
 - **`FCT_PopulationInstallations`** (keys: `GameID`, `PopID` -> `FCT_Population.PopulationID`, `PlanetaryInstallationID` -> `DIM_PlanetaryInstallation.PlanetaryInstallationID`): `Amount`.
 - **`FCT_IndustrialProjects`** (`PK: ProjectID`): `GameID`, `RaceID`, `PopulationID`, `ProductionType`, `ProductionID`, `Amount`, `PartialCompletion`, `ProdPerUnit`, `Description`, `Pause`, `Queue`, mineral costs.
 - **`FCT_Shipyard`** (`PK: ShipyardID`): `GameID`, `RaceID`, `PopulationID`, `SYType`, `ShipyardName`, `Slipways`, `Capacity`, `BuildClassID`, `RetoolClassID`, `TaskType`, `RequiredBP`, `CompletedBP`, `PauseActivity`.
@@ -53,7 +53,7 @@
 - **`FCT_FleetHistory`** (keys: `GameID`, `FleetID`, `GameTime`): `Description`.
 - **`FCT_Ship`** (`PK: ShipID`): `GameID`, `RaceID`, `FleetID`, `ShipClassID` -> `FCT_ShipClass.ShipClassID`, `ShipName`, `Constructed`, `Destroyed`, `ScrapFlag`, `Fuel`, `CrewMorale`, `CurrentCrew`, `CurrentShieldStrength`, `CurrentMaintSupplies`, `GradePoints`, `HullNumber`, `ShippingLineID`, `SpeciesID`.
 - **`FCT_ShipHistory`** (keys: `GameID`, `ShipID`, `GameTime`): `Description`.
-- **`FCT_ShipClass`** (`PK: ShipClassID`): `GameID`, `RaceID`, `ClassName`, `HullDescriptionID` -> `FCT_HullDescription.HullDescriptionID`, `Size`, `MaxSpeed`, `FuelCapacity`, `Crew`, `Cost`, `ArmourThickness`, `ShieldStrength`, `Commercial`, `Obsolete`, `TotalNumber`, `GeoSurvey`, `GravSurvey`, `CargoCapacity`, `ColonistCapacity`.
+- **`FCT_ShipClass`** (`PK: ShipClassID`): `GameID`, `RaceID`, `ClassName`, `HullDescriptionID` -> `FCT_HullDescription.HullDescriptionID`, `Size` (**in Hull Spaces (`HS`)**; `tonnage = Math.round(Size * 50)`), `MaxSpeed`, `FuelCapacity`, `Crew`, `Cost`, `ArmourThickness`, `ShieldStrength`, `Commercial`, `Obsolete`, `TotalNumber`, `GeoSurvey`, `GravSurvey`, `CargoCapacity`, `ColonistCapacity`.
 - **`FCT_ClassComponent`** (keys: `GameID`, `ClassID` -> `FCT_ShipClass.ShipClassID`, `ComponentID` -> `FCT_ShipDesignComponents.SDComponentID`): `NumComponent`.
 - **`FCT_ShipDesignComponents`** (`PK: SDComponentID`): `GameID`, `Name`, `ComponentTypeID` -> `DIM_ComponentType.ComponentTypeID`, `Size`, `Cost`, `Crew`.
 - **`FCT_Commander`** (`PK: CommanderID`): `GameID`, `RaceID`, `SpeciesID`, `Name`, `RankID` -> `FCT_Ranks.RankID`, `CommanderType`, `Title`, `CommandType`, `CommandID`, `PopLocationID`, `HomeworldID`, `Deceased`, `RetireStatus`, `CareerStart`, `GameTimePromoted`, `GameTimeAssigned`, `KillTonnageCommercial`, `KillTonnageMilitary`.
@@ -106,12 +106,15 @@ Every query in Layer 1 (`packages/server/src/sync`) MUST bind `GameID` and the p
 - **`FCT_TechSystem.GameID` Split:** Built-in technologies use `GameID = 0`, while race-generated component/missile/engine technologies use `GameID = <GameID>`. Join `FCT_RaceTech.TechID = FCT_TechSystem.TechSystemID` without restricting `FCT_TechSystem.GameID = :gameId` (use `GameID IN (0, :gameId)`).
 - **Boolean Storage:** SQLite stores Aurora booleans as `0` / `1` integers (confirmed via `typeof(Destroyed) = 'integer'`), though DDL uses mixed `Boolean` / `Numeric` / `Integer` affinities and mixed `FALSE`/`0` defaults. Normalize booleans explicitly with `Boolean(val)` / `val === 1` in TypeScript.
 - **Unsurveyed Bodies in `FCT_SystemBodyName`:** In `GameID = 161, RaceID = 909`, `FCT_SystemBodyName` has `629` rows while `FCT_SystemBodySurveys` has `391` rows—do not treat `FCT_SystemBodyName` as proof of geological survey.
+- **Verified Units & Mineral IDs (`GameID = 161`):**
+  - `MaterialID` (`1..11`) maps deterministically to `Duranium..Gallicite` (verified against `FCT_ClassMaterials` + `FCT_ShipDesignComponents`).
+  - `FCT_ShipClass.Size` is stored in Hull Spaces (`HS`; multiply by `50` for tonnage).
+  - `FCT_Population.Population` is stored in millions.
 - **Read-Only Opening:** Always open `AuroraDB.db` using `new DatabaseSync(\`file:\${encodeURI(absPath)}?mode=ro\`, { readOnly: true })` (note URI encoding for paths containing spaces).
 
 ---
 
 ## 5. Unverified / Deferred Areas
-- Exact mapping of `MaterialID` (`1..11`) labels (verify against mineral stockpile deltas or `FCT_RaceMineralData` if needed).
 - Ground combat & formation hierarchy (`FCT_GroundUnitFormation`, `FCT_GroundUnitFormationElement`, `FCT_GroundUnitClass`) — deferred until ground dossier/dispatch milestones.
 - Detailed `FCT_GameLog.IDType` polymorphic target IDs and combat telemetry (`FCT_MissileSalvo`, `FCT_Wrecks` visibility rules).
 - Shipping lines & civilian trade flows (`FCT_ShippingLines`, `FCT_ShippingWealthData`, `FCT_PopTradeBalance`).
